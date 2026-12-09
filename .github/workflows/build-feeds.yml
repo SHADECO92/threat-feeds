@@ -3,7 +3,7 @@ name: Build Feeds
 on:
   workflow_dispatch: {}
   schedule:
-    - cron: "0 */6 * * *"   # every 6 hours (UTC)
+    - cron: "17 */6 * * *"   # every 6 hours (UTC)
 
 # permissions needed for GitHub Pages deploy
 permissions:
@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -38,7 +39,8 @@ jobs:
         run: |
           python scripts/merge_feeds.py
           mkdir -p dist
-          cp docs/*.txt dist/
+          cp docs/ips.txt docs/domains.txt docs/urls.txt dist/
+          python scripts/feed_manifest.py dist
           
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
@@ -46,6 +48,7 @@ jobs:
           path: dist
           
   deploy:
+    timeout-minutes: 15
     needs: build
     runs-on: ubuntu-latest
     environment:
