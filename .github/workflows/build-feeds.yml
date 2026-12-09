@@ -3,7 +3,7 @@ name: Build Feeds
 on:
   workflow_dispatch: {}
   schedule:
-    - cron: "0 */6 * * *"   # every 6 hours (UTC)
+    - cron: "17 */6 * * *"   # every 6 hours (UTC)
 
 # permissions needed for GitHub Pages deploy
 permissions:
@@ -17,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -46,6 +47,7 @@ jobs:
           path: dist
           
   deploy:
+    timeout-minutes: 15
     needs: build
     runs-on: ubuntu-latest
     environment:
