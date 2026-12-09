@@ -39,7 +39,8 @@ jobs:
         run: |
           python scripts/merge_feeds.py
           mkdir -p dist
-          cp docs/*.txt dist/
+          cp docs/ips.txt docs/domains.txt docs/urls.txt dist/
+          python scripts/feed_manifest.py dist
           
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
