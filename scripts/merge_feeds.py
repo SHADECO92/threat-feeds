@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import csv, io, os, re, requests, sys
 
 # AWS Access Key IDs and Secret Access Keys (common patterns)
@@ -7,8 +8,6 @@ AWS_SAK_RE    = re.compile(r'(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/
 def looks_like_secret(s: str) -> bool:
     return bool(AWS_AKID_RE.search(s) or AWS_SAK_RE.search(s))
 
-#!/usr/bin/env python3
-import csv, io, re, requests, sys
 from urllib.parse import urlparse
 
 # ---- SOURCE LISTS ----
@@ -110,7 +109,7 @@ def load_whitelist(path: str = "whitelist.txt") -> set[str]:
     try:
         raw = open(path, "r", encoding="utf-8").read().splitlines()
     except FileNotFoundError:
-        return set()
+        raise RuntimeError("Required whitelist is missing")
     out = set()
     for line in raw:
         s = line.strip()
@@ -161,6 +160,8 @@ def normalize_domain(token: str) -> str | None:
     token = token.replace("*.", "")
     token = token.split("/")[0]
     token = token.split("#")[0]
+    if not token.split():
+        return None
     token = token.split()[0]
     if token.startswith("0.0.0.0 ") or token.startswith("127.0.0.1 "):
         token = token.split()[-1]
@@ -236,7 +237,7 @@ def main():
     print("\n=== SOURCE STATUS ===")
 
 
-        # ---- ThreatFox ----
+    # ---- ThreatFox ----
     try:
         tf_ips, tf_domains, tf_urls = fetch_threatfox()
 
@@ -367,6 +368,9 @@ def main():
         raise RuntimeError(
             f"Safety check failed: only {len(urls)} URL indicators generated"
         )
+
+    if failed_sources:
+        raise RuntimeError(f"Publication blocked: {failed_sources} source(s) failed")
 
     # ---- write outputs ----
     with open("docs/ips.txt", "w", encoding="utf-8", newline="\n") as f:
