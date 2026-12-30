@@ -26,3 +26,16 @@ class FeedTests(unittest.TestCase):
             (root / "ips.txt").write_text("")
             with self.assertRaises(ValueError):
                 feed_manifest.main(d)
+
+    def test_urlhaus(self):
+        source = "https://urlhaus-api.abuse.ch/recent.csv"
+        rows = '# header\n"1","date","https://sample.invalid/a,b","online"\n2,date,http://old.invalid/,offline'
+        self.assertEqual(merge_feeds.clean_urls(rows, source), {"https://sample.invalid/a,b"})
+
+    def test_no_secret_in_diagnostics(self):
+        from unittest.mock import patch
+        with patch.dict(merge_feeds.os.environ, {"URLHAUS_AUTH_KEY": "fake-secret"}):
+            with patch.object(merge_feeds.requests, "get", side_effect=Exception("fake-secret")):
+                with self.assertRaises(RuntimeError) as error:
+                    merge_feeds.urlhaus_export("hostfile.txt")
+                self.assertNotIn("fake-secret", str(error.exception))
