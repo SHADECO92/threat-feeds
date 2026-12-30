@@ -51,7 +51,7 @@ def urlhaus_export(filename: str) -> str:
             timeout=TIMEOUT, allow_redirects=False,
         )
         if response.status_code == 200:
-            body = response.text.replace("\r", "")
+            body = response.content.decode("utf-8-sig", errors="replace").replace("\r", "")
             if key in body or "<html" in body[:512].lower():
                 raise ValueError("Unexpected response")
             return body
@@ -232,7 +232,9 @@ def clean_urls(text: str, source: str) -> set[str]:
             if len(row) < 4 or not row[0].isdigit() or row[3].lower() != "online":
                 continue
             url = row[2].strip()
-            if url.startswith(("http://", "https://")) and domain_from_url(url) and not any(c.isspace() for c in url):
+            if "\ufffd" in url or any(ord(c) < 32 or c.isspace() for c in url):
+                continue
+            if url.startswith(("http://", "https://")) and domain_from_url(url):
                 out.add(url)
         return out
     if urlparse(source).hostname == "data.phishtank.com":
