@@ -62,6 +62,7 @@ def urlhaus_export(filename: str) -> str:
 
 
 def fetch(url: str) -> str:
+    print(f"Fetching {urlparse(url).hostname}")
     if urlparse(url).hostname == URLHAUS:
         return urlhaus_export(urlparse(url).path.lstrip("/"))
     r = requests.get(url, timeout=TIMEOUT)
@@ -87,7 +88,7 @@ def fetch_threatfox() -> tuple[set[str], set[str], set[str]]:
     r = requests.post(
         "https://threatfox-api.abuse.ch/api/v1/",
         headers=headers,
-        json=payload,
+        json=payload, allow_redirects=False,
         timeout=TIMEOUT,
     )
 
@@ -260,6 +261,8 @@ def clean_urls(text: str, source: str) -> set[str]:
 # ---------- main ----------
 
 def main():
+    if hasattr(sys.stdout, 'reconfigure'):
+        sys.stdout.reconfigure(line_buffering=True)
     wl = load_whitelist()
     print(f"WHITELIST DOMAINS LOADED: {len(wl)}", file=sys.stderr)
 
@@ -339,12 +342,15 @@ def main():
                 file=sys.stderr,
             )
 
+    urlhaus_urls = set()
     # ---- URL feeds ----
     for u in FEEDS["urls"]:
         try:
             parsed = clean_urls(fetch(u), u)
             if not parsed:
                 raise RuntimeError("No valid indicators returned")
+            if urlparse(u).hostname == URLHAUS:
+                urlhaus_urls.update(parsed)
             urls |= parsed
             successful_sources += 1
             print(
@@ -416,6 +422,12 @@ def main():
         raise RuntimeError(f"Publication blocked: {failed_sources} source(s) failed")
 
     # ---- write outputs ----
+    standalone = sorted(urlhaus_urls & urls)
+    if not standalone:
+        raise RuntimeError("No URLhaus URLs after filtering")
+    with open("docs/urlhaus.txt", "w", encoding="utf-8", newline="\n") as f:
+        f.writelines(url + "\n" for url in standalone)
+
     with open("docs/ips.txt", "w", encoding="utf-8", newline="\n") as f:
         for x in sorted(ips):
             f.write(x + "\n")
