@@ -18,11 +18,11 @@ FEEDS = {
         "https://lists.blocklist.de/lists/all.txt",
     ],
     "domains": [
-        "https://urlhaus.abuse.ch/downloads/hostfile/",
+        "https://urlhaus-api.abuse.ch/hostfile.txt",
         "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
     ],
     "urls": [
-        "https://urlhaus.abuse.ch/downloads/text/",
+        "https://urlhaus-api.abuse.ch/recent.csv",
         "https://data.phishtank.com/data/online-valid.csv",
     ],
 }
@@ -33,7 +33,37 @@ DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?!-)(?:[a-z0-9-]{1,63}(?<!-)\.)+[a-z]{2,
 
 # ---------- helpers ----------
 
+URLHAUS = "urlhaus-api.abuse.ch"
+
+
+def urlhaus_export(filename: str) -> str:
+    # The same abuse.ch account key serves ThreatFox and URLhaus.
+    # Never include the authenticated URL or raw exception in diagnostics.
+    if filename not in ("hostfile.txt", "recent.csv"):
+        raise ValueError("Unsupported URLhaus export")
+    key = os.environ.get("URLHAUS_AUTH_KEY") or os.environ.get("THREATFOX_AUTH_KEY")
+    if not key or not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+        raise RuntimeError("Missing or invalid abuse.ch key")
+    error = "network error"
+    try:
+        response = requests.get(
+            f"https://{URLHAUS}/v2/files/exports/{key}/{filename}",
+            timeout=TIMEOUT, allow_redirects=False,
+        )
+        if response.status_code == 200:
+            body = response.text.replace("\r", "")
+            if key in body or "<html" in body[:512].lower():
+                raise ValueError("Unexpected response")
+            return body
+        error = f"HTTP {response.status_code}"
+    except Exception as exc:
+        error = type(exc).__name__
+    raise RuntimeError(f"URLhaus {filename}: {error}")
+
+
 def fetch(url: str) -> str:
+    if urlparse(url).hostname == URLHAUS:
+        return urlhaus_export(urlparse(url).path.lstrip("/"))
     r = requests.get(url, timeout=TIMEOUT)
     r.raise_for_status()
     return r.text.replace("\r", "")
@@ -195,6 +225,15 @@ def clean_domains(text: str) -> set[str]:
 
 def clean_urls(text: str, source: str) -> set[str]:
     out = set()
+    if urlparse(source).hostname == URLHAUS:
+        # URLhaus recent.csv: id, dateadded, url, url_status, ...
+        for row in csv.reader(line for line in text.splitlines() if not line.startswith("#")):
+            if len(row) < 4 or not row[0].isdigit() or row[3].lower() != "online":
+                continue
+            url = row[2].strip()
+            if url.startswith(("http://", "https://")) and domain_from_url(url) and not any(c.isspace() for c in url):
+                out.add(url)
+        return out
     if urlparse(source).hostname == "data.phishtank.com":
         reader = csv.reader(io.StringIO(text))
         next(reader, None)
@@ -260,7 +299,7 @@ def main():
         total_sources += 1
 
         print(
-            f"[FAIL] THREATFOX {e}",
+            f"[FAIL] THREATFOX {type(e).__name__}",
             file=sys.stderr,
         )
 
@@ -285,6 +324,8 @@ def main():
     for u in FEEDS["domains"]:
         try:
             parsed = clean_domains(fetch(u))
+            if not parsed:
+                raise RuntimeError("No valid indicators returned")
             domains |= parsed
             successful_sources += 1
             print(
@@ -302,6 +343,8 @@ def main():
     for u in FEEDS["urls"]:
         try:
             parsed = clean_urls(fetch(u), u)
+            if not parsed:
+                raise RuntimeError("No valid indicators returned")
             urls |= parsed
             successful_sources += 1
             print(
